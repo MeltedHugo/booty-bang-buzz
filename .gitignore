@@ -1,0 +1,3 @@
+/target/
+/crates/companion/target/
+*.so
