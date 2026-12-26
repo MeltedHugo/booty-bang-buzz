@@ -1,3 +1,6 @@
 /target/
 /crates/companion/target/
+/dist/
 *.so
+*.tar.gz
+*.sha256

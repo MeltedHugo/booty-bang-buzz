@@ -91,12 +91,24 @@ shock_on_death = true
 
 ---
 
-## Building & Local Installation
+## Prebuilt Release & Local Installation
 
 Prerequisites:
-- Rust toolchain specified in [`rust-toolchain.toml`](rust-toolchain.toml)
 - **Intiface Central** listening on `ws://127.0.0.1:12345` for Buttplug.io — see the [Intiface Central Documentation](https://intiface.com/docs/intiface-central/)
 - An **OpenShock API token** generated under **Settings → API Tokens** at [openshock.app](https://openshock.app/) — see the [OpenShock Documentation](https://wiki.openshock.org/) and [OpenShock API Reference](https://api.openshock.app/scalar/viewer/)
+
+### Prebuilt Release (`linux-x86_64`)
+
+Download `booty-bang-buzz-mod-<version>-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/MeltedHugo/booty-bang-buzz/releases) and extract it into your PengVIn mods directory:
+
+```bash
+mkdir -p ~/.local/share/PengVIn/mods
+tar -xzf booty-bang-buzz-mod-0.1.0-linux-x86_64.tar.gz -C ~/.local/share/PengVIn/mods
+```
+
+### Building from Source
+
+Requires the Rust toolchain specified in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 Build and install into `~/.local/share/PengVIn/mods/booty-bang-buzz-mod/`:
 
@@ -104,14 +116,15 @@ Build and install into `~/.local/share/PengVIn/mods/booty-bang-buzz-mod/`:
 ./install-local.sh
 ```
 
-> **Important:** `install-local.sh` copies [`mod.toml`](mod.toml), which ships with `enabled = false`. Enable **Booty Bang Buzz Mod** in the PengVIn launcher before starting the game.
+> **Important:** Packaged [`mod.toml`](mod.toml) ships with `enabled = false`. Enable **Booty Bang Buzz Mod** in the PengVIn launcher before starting the title.
 
 ### Running Tests & Lint Checks
 
 ```bash
+cargo build --release --locked
 cargo test --release --locked
 cargo clippy --all-targets -- -D warnings
-cargo clippy --manifest-path crates/companion/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path crates/companion/Cargo.toml --locked --all-targets -- -D warnings
 ```
 
 ---
@@ -125,6 +138,6 @@ cargo clippy --manifest-path crates/companion/Cargo.toml --all-targets -- -D war
 
 ---
 
-## License
+## Author & License
 
-MIT — see [`LICENSE`](LICENSE).
+Created by **Ember**. Licensed under the MIT License — see [`LICENSE`](LICENSE).

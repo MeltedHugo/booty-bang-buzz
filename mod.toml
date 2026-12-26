@@ -1,6 +1,6 @@
 name = "Booty Bang Buzz Mod"
 version = "0.1.0"
-author = "ember"
+author = "Ember"
 description = "Event-driven Buttplug.io haptic feedback (gunfire, melee hits, car damage, player hits/death) and OpenShock hit/death feedback. Everything starts toggled off."
 library = "libbooty_bang_buzz_mod.so"
 abi = "1.6"

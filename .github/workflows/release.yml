@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    name: Build & Publish Linux x86_64
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy
+
+      - name: Build, test, and lint (locked)
+        run: |
+          cargo build --release --locked
+          cargo test --release --locked
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --manifest-path crates/companion/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: Verify PengVIn community mod standards
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+
+          # 1. Version consistency across manifests and lockfiles
+          grep -qE "^version = \"${VER}\"$" mod.toml
+          grep -qE "^version = \"${VER}\"$" Cargo.toml
+          grep -qE "^version = \"${VER}\"$" crates/companion/Cargo.toml
+
+          # 2. Neutral default state: mod ships disabled
+          grep -q '^enabled = false$' mod.toml
+
+          # 3. Single exported entry symbol on mod cdylib
+          EXPORTS="$(nm -D --defined-only target/release/libbooty_bang_buzz_mod.so | awk '{print $NF}')"
+          if [ "$EXPORTS" != "pengvin_mod_entry" ]; then
+            echo "Expected only pengvin_mod_entry export, got: $EXPORTS"
+            exit 1
+          fi
+
+          # 4. Shared library linkage & GLIBC <= 2.38 for mod and embedded companion
+          COMPANION_BIN="$(find target/release/build -name 'booty-bang-buzz-companion' -type f | head -n1)"
+          if [ -z "$COMPANION_BIN" ]; then
+            echo "ERROR: built companion binary not found"
+            exit 1
+          fi
+
+          for bin in target/release/libbooty_bang_buzz_mod.so "$COMPANION_BIN"; do
+            if ldd "$bin" | grep -q "not found"; then
+              echo "Missing shared library in $bin:"
+              ldd "$bin"
+              exit 1
+            fi
+            MAX_GLIBC="$(objdump -T "$bin" | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -V | tail -n1 || true)"
+            echo "$bin max GLIBC: ${MAX_GLIBC:-none}"
+            if [ -n "$MAX_GLIBC" ] && [ "$(printf '%s\n2.38\n' "$MAX_GLIBC" | sort -V | tail -n1)" != "2.38" ]; then
+              echo "ERROR: $bin requires GLIBC_$MAX_GLIBC (> 2.38)"
+              exit 1
+            fi
+          done
+
+      - name: Package mod archive
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          ASSET="booty-bang-buzz-mod-${VER}-linux-x86_64.tar.gz"
+
+          rm -rf dist "$ASSET" "$ASSET.sha256"
+          mkdir -p dist/booty-bang-buzz-mod
+          install -m 755 target/release/libbooty_bang_buzz_mod.so dist/booty-bang-buzz-mod/libbooty_bang_buzz_mod.so
+          install -m 644 mod.toml dist/booty-bang-buzz-mod/mod.toml
+          install -m 644 LICENSE dist/booty-bang-buzz-mod/LICENSE
+          install -m 644 README.md dist/booty-bang-buzz-mod/README.md
+
+          tar --sort=name --owner=0 --group=0 --numeric-owner -C dist -czf "$ASSET" booty-bang-buzz-mod
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          ls -lh "$ASSET" "$ASSET.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          ASSET="booty-bang-buzz-mod-${VER}-linux-x86_64.tar.gz"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "ERROR: Release $TAG already exists; never overwrite existing release assets in place."
+            exit 1
+          fi
+
+          CHANGELOG_NOTES=""
+          if [ -f CHANGELOG.md ]; then
+            CHANGELOG_NOTES="$(awk -v ver="$VER" '
+              BEGIN { in_sec = 0; out = ""; blanks = "" }
+              /^##[[:space:]]+/ {
+                if (in_sec) exit
+                h = $0
+                sub(/^##[[:space:]]+/, "", h)
+                gsub(/[\[\]]/, "", h)
+                sub(/[[:space:]].*$/, "", h)
+                sub(/^v/, "", h)
+                if (h == ver) { in_sec = 1; next }
+              }
+              in_sec {
+                if ($0 ~ /^[[:space:]]*$/) {
+                  if (out != "") blanks = blanks "\n"
+                } else {
+                  out = out blanks (out == "" ? "" : "\n") $0
+                  blanks = ""
+                }
+              }
+              END { if (out != "") print out }
+            ' CHANGELOG.md)"
+          fi
+
+          SHA256="$(awk '{print $1}' "$ASSET.sha256")"
+          SIZE="$(stat -c %s "$ASSET")"
+
+          INSTALL_NOTES=$(cat <<EOF
+          ### Install (PengVIn on Linux x86_64)
+
+          **Prebuilt Archive:** Download \`${ASSET}\` and extract it into your PengVIn mods folder:
+
+          \`\`\`bash
+          mkdir -p ~/.local/share/PengVIn/mods
+          tar -xzf ${ASSET} -C ~/.local/share/PengVIn/mods
+          \`\`\`
+
+          Enable **Booty Bang Buzz Mod** in PengVIn (\`enabled = false\` by default). User settings (\`booty-bang-buzz-mod.toml\`) are stored in PengVIn's persistent mod data folder.
+
+          **Archive Verification:**
+          - File: \`${ASSET}\`
+          - Size: \`${SIZE}\` bytes
+          - SHA-256: \`${SHA256}\`
+          EOF
+          )
+
+          if [ -n "$CHANGELOG_NOTES" ]; then
+            NOTES=$(printf '%s\n\n---\n\n%s\n' "$CHANGELOG_NOTES" "$INSTALL_NOTES")
+          else
+            NOTES="$INSTALL_NOTES"
+          fi
+
+          gh release create "$TAG" \
+            "$ASSET" \
+            "$ASSET.sha256" \
+            --title "Booty Bang Buzz Mod $TAG (Linux)" \
+            --notes "$NOTES"
