@@ -1,5 +1,9 @@
 # Booty Bang Buzz Mod
 
+<p align="center">
+  <img src="banner.jpg" alt="Booty Bang Buzz Mod" width="100%">
+</p>
+
 Native Linux PengVIn mod (`cdylib`) integrating event-driven **Buttplug.io** (via Intiface Central) and **OpenShock** feedback.
 
 Everything is safely disarmed on game launch (`master_enabled = false`), while both **Buttplug.io** and **OpenShock** integrations start armed behind the Master gate so a single hotkey press activates feedback.
